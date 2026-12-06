@@ -24,8 +24,8 @@ python -m unittest tests/test_security.py   # 8 unit & security regression tests
 python evals/run_evals.py --runs 3          # 6 tasks x 3 trials (pass@3) + ablation
 ```
 
-* **Multi-Trial Reliability (`pass@3`):** 18/18 trials passed across 6 tasks (`T1`?`T6`), including an independent edge-case test suite for `T2`.
-* **Ablation Findings:** Removing `todo_write` and `edit_file` on small 10-line files reduced median steps from `10?12` to `7?8` and cut token usage by ~54%, demonstrating that planning and unified diffs add overhead on tiny files and pay off on larger multi-hundred-line modules.
+* **Multi-Trial Reliability (`pass@3`):** 18/18 trials passed across 6 tasks (`T1`–`T6`), including an independent edge-case test suite for `T2`.
+* **Ablation Findings:** Removing `todo_write` and `edit_file` on small 10-line files reduced median steps from `10–12` to `7–8` and cut token usage by ~54%, demonstrating that planning and unified diffs add overhead on tiny files and pay off on larger multi-hundred-line modules.
 
 ### Sample Execution Trace
 ```json

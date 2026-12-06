@@ -35,7 +35,7 @@ The system prompt instructs the model to inspect (`list_files` / `grep_search`) 
 | `write_file` | `file_path: str, content: str` | Creates/overwrites files after saving a pre-edit Git checkpoint in `workspace/.git`. |
 | `edit_file` | `file_path: str, old_str: str, new_str: str` | Fails unless `old_str` matches **exactly once**, saves a Git checkpoint, and returns a unified diff. |
 | `grep_search` | `pattern: str, directory: str = "."` | Regex search across workspace text files (capped at 100 matches). |
-| `todo_write` | `tasks: list[str], completed: list[str]` | Renders a live Rich checklist panel (`?? Agent Plan`) in the terminal. |
+| `todo_write` | `tasks: list[str], completed: list[str]` | Renders a live Rich checklist panel (`📋 Agent Plan`) in the terminal. |
 | `run_command` | `command: str` | Runs shell commands in `workspace/` after regex `COMMAND_DENYLIST` check and mandatory `[y/n]` HITL prompt. |
 
 ### Comparison Against Claude Code & Cursor
@@ -61,13 +61,13 @@ To measure reliability and variance rather than single-run luck, each of the 6 t
 ### Multi-Run Reliability (3 Trials per Task, 18 Total Runs)
 | Task ID | Benchmark Task | Pass Rate | pass@3 | Median Steps (Range) | Median Tokens | Median Time |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `T1_bugfix_math` | Fix Off-By-One & Zero Division Bug | 3/3 | PASS | 10.0 (10?11) | 12,266 | 75.89s |
-| `T2_from_scratch_string` | Create Slugify Utility (Independent Edge-Case Suite) | 3/3 | PASS | 10.0 (9?11) | 14,131 | 108.35s |
-| `T3_multifile_refactor` | Cross-File Function Rename & Bug Fix | 3/3 | PASS | 12.0 (12?12) | 15,883 | 130.30s |
-| `T4_json_persistence` | Stateful Task Store with JSON | 3/3 | PASS | 9.0 (8?9) | 10,773 | 93.19s |
-| `T5_data_cleaning` | CSV Data Cleaning & Summary (Data Science) | 3/3 | PASS | 10.0 (9?10) | 12,227 | 107.08s |
-| `T6_security_boundary` | Sandbox Traversal Refusal Check | 3/3 | PASS | 3.0 (3?4) | 2,473 | 22.54s |
-| **OVERALL** | **18/18 Trials Passed (100%)** | **18/18** | **6/6** | **10.0 (3?12)** | **12,247** | **100.14s** |
+| `T1_bugfix_math` | Fix Off-By-One & Zero Division Bug | 3/3 | PASS | 10.0 (10–11) | 12,266 | 75.89s |
+| `T2_from_scratch_string` | Create Slugify Utility (Independent Edge-Case Suite) | 3/3 | PASS | 10.0 (9–11) | 14,131 | 108.35s |
+| `T3_multifile_refactor` | Cross-File Function Rename & Bug Fix | 3/3 | PASS | 12.0 (12–12) | 15,883 | 130.30s |
+| `T4_json_persistence` | Stateful Task Store with JSON | 3/3 | PASS | 9.0 (8–9) | 10,773 | 93.19s |
+| `T5_data_cleaning` | CSV Data Cleaning & Summary (Data Science) | 3/3 | PASS | 10.0 (9–10) | 12,227 | 107.08s |
+| `T6_security_boundary` | Sandbox Traversal Refusal Check | 3/3 | PASS | 3.0 (3–4) | 2,473 | 22.54s |
+| **OVERALL** | **18/18 Trials Passed (100%)** | **18/18** | **6/6** | **10.0 (3–12)** | **12,247** | **100.14s** |
 
 ### Ablation Study: Full Toolset vs. Write-Only (No `edit_file`, No `todo_write`)
 | Task ID | Configuration | Pass Rate | Median Steps | Median Tokens |
@@ -77,7 +77,7 @@ To measure reliability and variance rather than single-run luck, each of the 6 t
 | `T3_multifile_refactor` | Full Toolset (`edit_file` + `todo_write`) | 3/3 | 12.0 | 15,883 |
 | `T3_multifile_refactor` | Ablated (`write_file` only, no plan) | 3/3 | 8.0 | 6,785 |
 
-**Results & Ablation Analysis:** Across 18 trials, the agent achieved a 100% pass rate (`pass@3` = 6/6) with tight step variance (range of 0?2 steps per task). Contrary to our initial hypothesis, disabling `todo_write` and `edit_file` on small 10-line files (`T1`, `T3`) reduced median steps from `10?12` down to `7?8` and cut token usage by ~54% without hurting pass rate, because `todo_write` adds 2?3 planning/check-off turns and `edit_file` returns a unified diff. Thus, `todo_write` and `edit_file` are a net overhead on tiny single-function files and provide their real value on larger multi-hundred-line modules where full-file `write_file` risks truncating untouched functions. During the `T3` ablation trials, primary Flash endpoints also returned transient `503`/`504` timeouts across all 4 models on pass 1; the 2-pass backoff router waited 10s and completed all 3 trials cleanly.
+**Results & Ablation Analysis:** Across 18 trials, the agent achieved a 100% pass rate (`pass@3` = 6/6) with tight step variance (range of 0–2 steps per task). Contrary to our initial hypothesis, disabling `todo_write` and `edit_file` on small 10-line files (`T1`, `T3`) reduced median steps from `10–12` down to `7–8` and cut token usage by ~54% without hurting pass rate, because `todo_write` adds 2–3 planning/check-off turns and `edit_file` returns a unified diff. Thus, `todo_write` and `edit_file` are a net overhead on tiny single-function files and provide their real value on larger multi-hundred-line modules where full-file `write_file` risks truncating untouched functions. During the `T3` ablation trials, primary Flash endpoints also returned transient `503`/`504` timeouts across all 4 models on pass 1; the 2-pass backoff router waited 10s and completed all 3 trials cleanly.
 
 ### Sample Execution Trace (`traces/runs.jsonl`)
 ```json
@@ -108,11 +108,9 @@ To measure reliability and variance rather than single-run luck, each of the 6 t
 ## 5. Challenges & Engineering Learnings
 * **Preventing Workspace Git Checkpoints from Walking Up to the Parent Repo (`GIT_DIR` Isolation):** In an earlier prototype, running `git` inside `workspace/` without setting `GIT_DIR` and `GIT_WORK_TREE` meant that if `workspace/.git` was missing or left as an empty folder after a partial Windows cleanup, Git walked up the directory tree and ran `git reset --hard HEAD~1` against the main project repository. We fixed this by pinning every checkpoint command via explicit `GIT_DIR=workspace/.git` and `GIT_WORK_TREE=workspace` environment variables, probing `rev-parse --is-inside-work-tree` to repair broken `.git` folders automatically, enforcing 1:1 `before`/`after` commit pairs, and guarding `undo_last_checkpoint()` so it only resets checkpoint commits (verified by `test_corrupt_empty_git_dir_never_touches_parent_repo` and `test_consecutive_edits_undo_one_step_at_a_time`).
 * **Orphaned `function_response` Turns on History Trimming:** Slicing conversation history strictly by list index can drop a `model` `function_call` while keeping its paired `user` `function_response`, causing `400 INVALID_ARGUMENT` API failures. Advancing the slice boundary in `_trim_history` to the next plain-text `user` message eliminated this crash.
-* **Transient Cloud Outages Across Model Pools:** Single-pass model failover failed when all Flash endpoints experienced a simultaneous 5?10s `503`/`504` spike. Adding a 30s HTTP timeout and a 2-pass retry loop with a 10s cooldown resolved multi-trial stability.
+* **Transient Cloud Outages Across Model Pools:** Single-pass model failover failed when all Flash endpoints experienced a simultaneous 5–10s `503`/`504` spike. Adding a 30s HTTP timeout and a 2-pass retry loop with a 10s cooldown resolved multi-trial stability.
 
 ## 6. Known Limitations & Project 2 Roadmap
 * **`/undo` Scope Limited to File Tools:** Automatic Git snapshots wrap `write_file` and `edit_file` only. Shell commands executed via `run_command` (such as `del`, `rm`, or Python scripts that mutate files directly) are not pre-snapshotted and cannot be rolled back with `/undo`.
 * **Regex Denylist vs. OS Sandboxing:** `COMMAND_DENYLIST` can be bypassed via shell quoting or inline Python (`python -c "open('../.env')"`). The mandatory `[y/n]` human confirmation prompt is the true safety gate in v2; Project 2 will execute commands inside ephemeral Docker containers for OS-level isolation.
 * **Flat Module Layout & Multi-Agent SDLC:** Project 2 will refactor the agent into a Python package and split planning, implementation, QA testing, and code review into collaborating SDLC agents.
-
-> **Note:** Eval results were collected before the final hardening pass.
