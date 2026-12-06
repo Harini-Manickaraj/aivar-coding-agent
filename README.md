@@ -54,3 +54,10 @@ python evals/run_evals.py --runs 3          # 6 tasks x 3 trials (pass@3) + abla
 ```
 
 See [`REPORT.md`](./REPORT.md) for full architecture diagrams, threat model, 18-trial `pass@3` results, `Full Toolset` vs. `Write-Only` ablation tables, and failure analysis.
+
+## Known Limitations
+
+- `run_command` uses a regex denylist + `[y/n]` approval, not an OS sandbox (can be bypassed, e.g. via inline Python).
+- Denylist can block harmless commands (e.g. `os.environ` matches the `.env` rule).
+- `tests/test_web_server.py` is not part of CI and currently has 1 failing test.
+- `/undo` covers only `write_file` / `edit_file`, not shell commands.

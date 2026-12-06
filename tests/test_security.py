@@ -1,13 +1,16 @@
 import os
 import shutil
 import stat
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import tools
 from agent import _trim_history
 from google.genai import types
 from tools import (
-    WORKSPACE_DIR,
     edit_file,
     read_file,
     run_command,
@@ -18,15 +21,27 @@ from tools import (
 
 class TestSecurityAndCheckpoints(unittest.TestCase):
     def setUp(self):
+        # Build a throw-away "project" in a temp folder so the real workspace/ is never touched:
+        #   <tmp>/            -> fake parent git repo (used by the walk-up test)
+        #   <tmp>/workspace/  -> fake workspace used by all tools during the test
+        self.tmp_root = Path(tempfile.mkdtemp(prefix="aivar_test_")).resolve()
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp_root, check=True)
+        subprocess.run(["git", "config", "user.email", "t@t.t"], cwd=self.tmp_root, check=True)
+        subprocess.run(["git", "config", "user.name", "tester"], cwd=self.tmp_root, check=True)
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "parent root"], cwd=self.tmp_root, check=True)
+        self.workspace = self.tmp_root / "workspace"
+        self.workspace.mkdir()
+        patcher = patch.object(tools, "WORKSPACE_DIR", self.workspace)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self._cleanup_tmp)
+
+    def _cleanup_tmp(self):
         def _rm_readonly(func, path, _):
             os.chmod(path, stat.S_IWRITE)
             func(path)
 
-        for item in WORKSPACE_DIR.iterdir():
-            if item.is_dir():
-                shutil.rmtree(item, onerror=_rm_readonly)
-            else:
-                item.unlink()
+        shutil.rmtree(self.tmp_root, onerror=_rm_readonly)
 
     def test_parent_traversal_blocked(self):
         res = read_file("../.env")
@@ -58,18 +73,18 @@ class TestSecurityAndCheckpoints(unittest.TestCase):
 
     def test_corrupt_empty_git_dir_never_touches_parent_repo(self):
         import subprocess
-        parent_dir = WORKSPACE_DIR.parent
+        parent_dir = self.workspace.parent
         parent_head_before = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=str(parent_dir), capture_output=True, text=True
         ).stdout.strip()
 
         # Simulate Windows partial-cleanup bug: an empty workspace/.git folder
-        (WORKSPACE_DIR / ".git").mkdir(parents=True, exist_ok=True)
+        (self.workspace / ".git").mkdir(parents=True, exist_ok=True)
 
         write_file("isolated.py", "x = 1\n")
         undo_res = undo_last_checkpoint()
         self.assertIn("Rolled back workspace", undo_res)
-        self.assertFalse((WORKSPACE_DIR / "isolated.py").exists())
+        self.assertFalse((self.workspace / "isolated.py").exists())
 
         parent_head_after = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=str(parent_dir), capture_output=True, text=True

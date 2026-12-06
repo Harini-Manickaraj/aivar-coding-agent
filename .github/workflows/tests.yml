@@ -1,4 +1,4 @@
-﻿name: Security & Tool Unit Tests
+name: Security & Tool Unit Tests
 on: [push]
 jobs:
   test:

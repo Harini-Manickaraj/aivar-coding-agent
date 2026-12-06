@@ -1,4 +1,4 @@
-﻿import difflib
+import difflib
 import os
 import re
 import shutil

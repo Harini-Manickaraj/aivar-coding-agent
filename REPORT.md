@@ -114,3 +114,5 @@ To measure reliability and variance rather than single-run luck, each of the 6 t
 * **`/undo` Scope Limited to File Tools:** Automatic Git snapshots wrap `write_file` and `edit_file` only. Shell commands executed via `run_command` (such as `del`, `rm`, or Python scripts that mutate files directly) are not pre-snapshotted and cannot be rolled back with `/undo`.
 * **Regex Denylist vs. OS Sandboxing:** `COMMAND_DENYLIST` can be bypassed via shell quoting or inline Python (`python -c "open('../.env')"`). The mandatory `[y/n]` human confirmation prompt is the true safety gate in v2; Project 2 will execute commands inside ephemeral Docker containers for OS-level isolation.
 * **Flat Module Layout & Multi-Agent SDLC:** Project 2 will refactor the agent into a Python package and split planning, implementation, QA testing, and code review into collaborating SDLC agents.
+
+> **Note:** Eval results were collected before the final hardening pass.

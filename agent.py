@@ -23,7 +23,7 @@ from tools import (
     write_file,
 )
 
-load_dotenv()
+load_dotenv(encoding="utf-8-sig")  # utf-8-sig also tolerates a hidden BOM in .env
 console = Console()
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -38,6 +38,8 @@ MODELS = [
 ]
 
 MAX_HISTORY_TURNS = 40
+FAILOVER_PASSES = 2
+FAILOVER_COOLDOWN_SEC = 10
 
 
 def _build_client() -> genai.Client:
@@ -46,7 +48,7 @@ def _build_client() -> genai.Client:
         raise RuntimeError("GEMINI_API_KEY is missing. Check your .env file.")
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+        http_options=types.HttpOptions(timeout=30000, retry_options=types.HttpRetryOptions(attempts=1)),
     )
 
 
@@ -117,23 +119,28 @@ def call_gemini(client: genai.Client, messages: list[types.Content], active_tool
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
 
-    for model_name in MODELS:
-        try:
-            return client.models.generate_content(
-                model=model_name,
-                contents=_trim_history(messages),
-                config=config,
-            )
-        except errors.APIError as e:
-            last_error = e
-            if e.code in (429, 500, 502, 503, 504):
-                console.print(f"[yellow]Model {model_name} unavailable ({e.code}), switching to backup...[/yellow]")
+    for pass_num in range(1, FAILOVER_PASSES + 1):
+        for model_name in MODELS:
+            try:
+                return client.models.generate_content(
+                    model=model_name,
+                    contents=_trim_history(messages),
+                    config=config,
+                )
+            except errors.APIError as e:
+                last_error = e
+                if e.code in (429, 500, 502, 503, 504):
+                    console.print(f"[yellow]Model {model_name} unavailable ({e.code}), switching to backup...[/yellow]")
+                    continue
+                raise RuntimeError(f"Fatal Gemini API Error ({e.code}): {e.message}") from e
+            except Exception as e:
+                last_error = e
+                console.print(f"[yellow]Transient network issue on {model_name}: {e}, switching...[/yellow]")
                 continue
-            raise RuntimeError(f"Fatal Gemini API Error ({e.code}): {e.message}") from e
-        except Exception as e:
-            last_error = e
-            console.print(f"[yellow]Transient network issue on {model_name}: {e}, switching...[/yellow]")
-            continue
+
+        if pass_num < FAILOVER_PASSES:
+            console.print(f"[yellow]All models busy on pass {pass_num}. Waiting {FAILOVER_COOLDOWN_SEC}s before retrying...[/yellow]")
+            time.sleep(FAILOVER_COOLDOWN_SEC)
 
     raise RuntimeError(f"All fallback Gemini models failed. Last error: {last_error}")
 
