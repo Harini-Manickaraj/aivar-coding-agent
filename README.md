@@ -1,5 +1,7 @@
 # AIVAR Autonomous AI Coding Agent
 
+![Tests](https://github.com/Harini-Manickaraj/aivar-coding-agent/actions/workflows/tests.yml/badge.svg)
+
 A terminal-based autonomous software engineering agent built in Python using the Google GenAI SDK (`gemini-3.5-flash-lite` / `gemini-3.8-flash` failover), featuring sandboxed file editing, unified diffs, isolated workspace Git checkpoints with `/undo`, human-in-the-loop shell approvals, and an automated multi-trial + ablation evaluation suite.
 
 ## Demo Video
