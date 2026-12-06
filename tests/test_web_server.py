@@ -58,7 +58,7 @@ class TestWebServer(unittest.TestCase):
         res = serve_index()
         self.assertEqual(res.status_code, 200)
         self.assertTrue(os.path.exists(res.path))
-        with open(res.path, "r", encoding="utf-8") as f:
+        with open(res.path, encoding="utf-8") as f:
             content = f.read()
         self.assertIn("AIVAR WORKSTATION", content)
         self.assertIn("01 // WORKSPACE", content)

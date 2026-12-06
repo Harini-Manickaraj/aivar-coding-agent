@@ -78,7 +78,8 @@ class TestHardening(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--memory") + 1], "512m")
         self.assertIn("--cpus", cmd)
         self.assertEqual(cmd[cmd.index("--cpus") + 1], "1")
-        expected_mount = f"{str(self.tmp_dir).replace('\\', '/')}:/workspace:rw"
+        posix_dir = str(self.tmp_dir).replace("\\", "/")
+        expected_mount = f"{posix_dir}:/workspace:rw"
         self.assertIn(expected_mount, cmd)
         self.assertEqual(mock_run.call_args.kwargs.get("timeout"), tools.COMMAND_TIMEOUT)
 

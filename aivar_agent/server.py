@@ -485,7 +485,7 @@ async def chat_endpoint(req: ChatRequest):
                     if item is None:
                         break
                     yield item
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": ping\n\n"
         except asyncio.CancelledError:
             session.cancel_event.set()
