@@ -20,9 +20,9 @@ STATIC_DIR.mkdir(parents=True, exist_ok=True)
 EVAL_RESULTS_DIR = BASE_DIR / "evals" / "results"
 
 MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
 ]
 
 MAX_HISTORY_TURNS = 40

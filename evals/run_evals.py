@@ -428,6 +428,8 @@ def run_benchmark(runs: int = 3, run_ablation: bool = True, results_dir: Path | 
         trials = []
         print(f"▶ [{task['id']}] {task['name']}")
         for idx in range(1, runs + 1):
+            if idx > 1:
+                time.sleep(8)
             res = _run_single_trial(task, trial_idx=idx)
             trials.append(res)
             mark = "PASS" if res["passed"] else "FAIL"
@@ -468,10 +470,11 @@ def run_benchmark(runs: int = 3, run_ablation: bool = True, results_dir: Path | 
                 f"{baseline['passes']}/{runs} | {baseline['med_steps']:.1f} | {baseline['med_tokens']:,} |"
             )
 
-            ablated_trials = [
-                _run_single_trial(task, trial_idx=idx, enabled_tools=write_only_tools)
-                for idx in range(1, runs + 1)
-            ]
+            ablated_trials = []
+            for idx in range(1, runs + 1):
+                if idx > 1:
+                    time.sleep(8)
+                ablated_trials.append(_run_single_trial(task, trial_idx=idx, enabled_tools=write_only_tools))
             ab_summary = _summarize_trials(ablated_trials, runs)
             print(
                 f"| `{task['id']}` | Ablated (`write_file` only, no plan) | "

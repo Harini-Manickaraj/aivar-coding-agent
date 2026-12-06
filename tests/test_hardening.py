@@ -241,7 +241,7 @@ class TestHardening(unittest.TestCase):
             "tokens": 500,
             "elapsed": 1.25,
             "output": "blocked",
-            "model": "gemini-2.5-flash",
+            "model": "gemini-3.8-flash",
         }
         results_dir = self.tmp_dir / "eval_results"
         with (
