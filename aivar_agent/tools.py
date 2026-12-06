@@ -9,21 +9,19 @@ from pathlib import Path
 from rich.console import Console
 from rich.panel import Panel
 
-BASE_DIR = Path(__file__).resolve().parent
-WORKSPACE_DIR = (BASE_DIR / "workspace").resolve()
-WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+from aivar_agent.config import (
+    COMMAND_DENYLIST,
+    COMMAND_TIMEOUT,
+    DOCKER_CPUS,
+    DOCKER_IMAGE,
+    DOCKER_MEMORY,
+    MAX_OUTPUT_CHARS,
+    WORKSPACE_DIR,
+    get_exec_mode,
+)
 
 console = Console()
-MAX_OUTPUT_CHARS = 8000
 _CURRENT_PLAN: list[str] = []
-
-COMMAND_DENYLIST = [
-    r"\.\.",
-    r"\.env",
-    r"rm\s+-rf",
-    r"\bsudo\b",
-    r"\bcurl\b|\bwget\b|\bInvoke-WebRequest\b",
-]
 
 
 def _truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
@@ -202,7 +200,10 @@ def edit_file(file_path: str, old_str: str, new_str: str) -> str:
         if occurrences == 0:
             return f"Error: `old_str` not found in '{file_path}'. Read the file first to verify exact text."
         if occurrences > 1:
-            return f"Error: `old_str` matched {occurrences} times in '{file_path}'. Provide more surrounding context so the match is unique."
+            return (
+                f"Error: `old_str` matched {occurrences} times in '{file_path}'. "
+                "Provide more surrounding context so the match is unique."
+            )
 
         checkpoint_workspace(f"before edit_file({file_path})")
         updated = content.replace(old_str, new_str, 1)
@@ -271,8 +272,41 @@ def todo_write(tasks: list[str] | None = None, completed: list[str] | None = Non
     return f"Plan updated ({len(completed_set)}/{len(active_tasks)} completed)."
 
 
+def _docker_mount_spec(workspace_dir: Path) -> str:
+    """Formats the workspace bind mount path for Docker, normalizing Windows backslashes."""
+    resolved = str(workspace_dir.resolve()).replace("\\", "/")
+    return f"{resolved}:/workspace:rw"
+
+
+def _format_command_result(result: subprocess.CompletedProcess, prefix: str = "") -> str:
+    output = f"{prefix}Exit Code: {result.returncode}\n"
+    if result.stdout:
+        output += f"STDOUT:\n{result.stdout}\n"
+    if result.stderr:
+        output += f"STDERR:\n{result.stderr}\n"
+    return _truncate(output)
+
+
+def _run_local_command(command: str, prefix: str = "") -> str:
+    try:
+        result = subprocess.run(
+            command,
+            shell=True,
+            cwd=str(WORKSPACE_DIR),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT,
+        )
+        return _format_command_result(result, prefix=prefix)
+    except subprocess.TimeoutExpired:
+        return f"{prefix}Error: Command timed out after {COMMAND_TIMEOUT} seconds."
+    except Exception as e:
+        return f"{prefix}Error running command: {e}"
+
+
 def run_command(command: str, auto_approve: bool = False) -> str:
-    """Runs a shell command inside WORKSPACE_DIR with denylist filtering and HITL approval."""
+    """Runs a shell command inside WORKSPACE_DIR (local or isolated Docker) with denylist and HITL approval."""
     for blocked in COMMAND_DENYLIST:
         if re.search(blocked, command, flags=re.IGNORECASE):
             return f"Security Error: Command blocked by denylist policy (matched `{blocked}`)."
@@ -283,23 +317,52 @@ def run_command(command: str, auto_approve: bool = False) -> str:
         if approval != "y":
             return "Command cancelled by user."
 
-    try:
-        result = subprocess.run(
+    if get_exec_mode() == "docker":
+        docker_bin = shutil.which("docker")
+        if not docker_bin:
+            return _run_local_command(
+                command,
+                prefix="[Fallback: Docker is not installed or unavailable on PATH; executed locally.]\n",
+            )
+        docker_cmd = [
+            docker_bin,
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--memory",
+            DOCKER_MEMORY,
+            "--cpus",
+            DOCKER_CPUS,
+            "--tmpfs",
+            "/tmp",
+            "-v",
+            _docker_mount_spec(WORKSPACE_DIR),
+            "-w",
+            "/workspace",
+            DOCKER_IMAGE,
+            "sh",
+            "-c",
             command,
-            shell=True,
-            cwd=str(WORKSPACE_DIR),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        output = f"Exit Code: {result.returncode}\n"
-        if result.stdout:
-            output += f"STDOUT:\n{result.stdout}\n"
-        if result.stderr:
-            output += f"STDERR:\n{result.stderr}\n"
-        return _truncate(output)
-    except subprocess.TimeoutExpired:
-        return "Error: Command timed out after 60 seconds."
-    except Exception as e:
-        return f"Error running command: {e}"
+        ]
+        try:
+            result = subprocess.run(
+                docker_cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=COMMAND_TIMEOUT,
+            )
+            return _format_command_result(result)
+        except FileNotFoundError:
+            return _run_local_command(
+                command,
+                prefix="[Fallback: Docker binary could not be executed; executed locally.]\n",
+            )
+        except subprocess.TimeoutExpired:
+            return f"Error: Command timed out after {COMMAND_TIMEOUT} seconds."
+        except Exception as e:
+            return f"Error running Docker command: {e}"
+
+    return _run_local_command(command)

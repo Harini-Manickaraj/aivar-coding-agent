@@ -2,64 +2,43 @@
 
 ![Tests](https://github.com/Harini-Manickaraj/aivar-coding-agent/actions/workflows/tests.yml/badge.svg)
 
-A terminal-based autonomous software engineering agent built in Python using the Google GenAI SDK (`gemini-2.5-flash` / `gemini-2.5-pro` / `gemini-2.5-flash-lite` failover), featuring sandboxed file editing, unified diffs, isolated workspace Git checkpoints with `/undo`, human-in-the-loop shell approvals, and an automated multi-trial + ablation evaluation suite.
+A sandboxed autonomous software engineering agent built in Python using the Google GenAI SDK (`gemini-2.5-flash` / `gemini-2.5-pro` / `gemini-2.5-flash-lite` failover), featuring a shared ReAct loop for CLI and web UI, isolated workspace Git checkpoints with `/undo`, human-in-the-loop shell approvals, optional Docker command isolation, and an automated multi-trial + ablation evaluation suite.
 
 ## Demo Video
 * **Full Walkthrough & Web Workbench Demo:** [Watch Video](https://drive.google.com/file/d/1bIHL_l0-lcP5iX4csZov3DsCdpdHm23b/view?usp=drive_link)
 
-## Key Features
-* **Custom ReAct Loop (`agent.py`):** Explicit control over step budgets (`max_steps=15`), boundary-safe history trimming (`_trim_history`), 3x stuck-loop detection, 2-pass model failover with 30s HTTP timeout, and JSONL telemetry (`traces/runs.jsonl`).
-* **Sandboxed Workspace & Isolated Git Checkpoints (`tools.py`):** All file operations are locked inside `workspace/` via `Path.resolve().is_relative_to()` with symlink and `.git` metadata blocking. Every `write_file` and `edit_file` saves isolated `before`/`after` Git snapshots (`GIT_DIR=workspace/.git`, `GIT_WORK_TREE=workspace`), returns a unified diff on edits, and supports instant step-by-step CLI rollback via `/undo`.
-* **Human-in-the-Loop Command Execution:** Shell commands run inside `workspace/` only after passing `COMMAND_DENYLIST` and explicit `[y/n]` user confirmation.
-* **Project Memory & Live Planning:** Reads optional `workspace/AGENT.md` rules and renders live task checklists via `todo_write`.
+## Package Layout
+* `aivar_agent/config.py`: Centralized paths, model failover list, command denylist, port/CORS origin helpers, and Docker settings.
+* `aivar_agent/tools.py`: Sandboxed file tools, isolated `workspace/.git` checkpoints, unified diffs, and `run_command` (local default or optional `AIVAR_EXEC_MODE=docker` isolation).
+* `aivar_agent/agent.py`: Shared ReAct loop (`run_agent`) with `on_event`, `confirm_command`, and `cancel` callbacks, model failover, history summarization with safe fallback, and JSONL telemetry (`traces/runs.jsonl`).
+* `aivar_agent/server.py`: FastAPI workbench transport layer with `TrustedHostMiddleware`, dynamic Host/env-port CORS, per-process `SESSION_TOKEN` validation, and SSE streaming.
 
 ## Quick Start
 ```bash
 pip install -r requirements.txt
-cp .env.example .env   # Add your GEMINI_API_KEY
-python agent.py        # Interactive CLI (supports /undo and exit)
-python -m uvicorn web_server:app --port 8000  # Web Workbench UI (http://127.0.0.1:8000)
+cp .env.example .env                    # Add your GEMINI_API_KEY
+python -m aivar_agent                   # Interactive CLI (supports /undo and exit)
+python -m uvicorn aivar_agent.server:app  # Web Workbench UI (set AIVAR_PORT to override port)
+```
+
+Optional Docker sandbox mode for `run_command` (falls back to local execution with a notice if Docker is unavailable):
+```bash
+export AIVAR_EXEC_MODE=docker
 ```
 
 ## Verification & Benchmarks
 ```bash
-python -m unittest discover -s tests -v     # 18 unit, security & web tests
-python evals/run_evals.py --runs 3          # 6 tasks x 3 trials (pass@3) + ablation
+python -m unittest discover -s tests -v     # 25 unit, security, hardening & web tests
+python evals/run_evals.py --runs 3          # 7 tasks x 3 trials (pass@3) + ablation -> evals/results/<timestamp>.json
 ```
 
-* **Multi-Trial Reliability (`pass@3`):** 18/18 trials passed across 6 tasks (`T1`–`T6`), including an independent edge-case test suite for `T2`.
-* **Ablation Findings:** Removing `todo_write` and `edit_file` on small 10-line files reduced median steps from `10–12` to `7–8` and cut token usage by ~54%, demonstrating that planning and unified diffs add overhead on tiny files and pay off on larger multi-hundred-line modules.
+* **Multi-Trial Reliability (`pass@3` on `T1`–`T6`):** 18/18 trials passed across the 6 original tasks (`T1`–`T6`), including an independent edge-case test suite for `T2`. (`T7_inventory_ledger` has been added for larger-file ablation and has not yet been evaluated against the live Gemini API.)
+* **Ablation Findings:** Removing `todo_write` and `edit_file` on small 10-line files (`T1`, `T3`) reduced median steps from `10–12` to `7–8` and cut token usage by ~54%. Larger-file ablation (`T7_inventory_ledger`) is currently **untested on larger files**.
 
-### Sample Execution Trace
-```json
-{
-  "prompt": "Find why `test_invoice.py` fails, fix the bug in `pricing.py`, and verify tests pass.",
-  "success": true,
-  "steps": 8,
-  "tokens": 6785,
-  "first_two_events": [
-    {
-      "step": 1,
-      "tool": "list_files",
-      "args": {},
-      "result_preview": "invoice.py\npricing.py\ntest_invoice.py"
-    },
-    {
-      "step": 2,
-      "tool": "read_file",
-      "args": {
-        "file_path": "test_invoice.py"
-      },
-      "result_preview": "import unittest\r\nfrom invoice import make_invoice\r\n\r\nclass TestInvoice(unittest.TestCase):\r\n    def test_invoice(self):\r\n        self.assertEqual(make_invoice('Book', 100), 'Book: 118.00')\r\n\r\nif __name__ == '__main__':\r\n    unittest.main()\r\n"
-    }
-  ]
-}
-```
-
-See [`REPORT.md`](./REPORT.md) for full architecture diagrams, threat model, 18-trial `pass@3` results, `Full Toolset` vs. `Write-Only` ablation tables, and failure analysis.
+See [`REPORT.md`](./REPORT.md) for the summary, architecture diagram, threat model, recorded `T1`–`T6` results, and known limitations, and [`CHANGES.md`](./CHANGES.md) for the hardening changelog.
 
 ## Known Limitations
 
-- `run_command` uses a regex denylist + `[y/n]` approval, not an OS sandbox (can be bypassed, e.g. via inline Python).
+- In default local mode (`AIVAR_EXEC_MODE=local`), `run_command` uses a regex denylist + `[y/n]` approval, not an OS sandbox (e.g., inline Python can bypass the regex check, as documented in `tests/test_hardening.py`). Set `AIVAR_EXEC_MODE=docker` for `--network none --read-only` container isolation.
 - Denylist can block harmless commands (e.g. `os.environ` matches the `.env` rule).
 - `/undo` covers only `write_file` / `edit_file`, not shell commands.

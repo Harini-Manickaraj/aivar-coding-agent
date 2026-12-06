@@ -1,6 +1,5 @@
-google-genai
-python-dotenv
-rich
-fastapi
-uvicorn
-
+google-genai==2.25.0
+python-dotenv==1.0.1
+rich==15.0.0
+fastapi==0.141.1
+uvicorn==0.54.0

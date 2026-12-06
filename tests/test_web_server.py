@@ -1,14 +1,15 @@
 import os
+import queue
 import shutil
 import stat
+import threading
 import unittest
 
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from agent import MODELS
-from tools import WORKSPACE_DIR, edit_file, write_file
-from web_server import (
+from aivar_agent.agent import MODELS
+from aivar_agent.server import (
     SESSION_TOKEN,
     app,
     get_checkpoints,
@@ -19,6 +20,7 @@ from web_server import (
     serve_index,
     session,
 )
+from aivar_agent.tools import WORKSPACE_DIR, edit_file, write_file
 
 
 class MockFuture:
@@ -62,7 +64,16 @@ class TestWebServer(unittest.TestCase):
         self.assertIn("01 // WORKSPACE", content)
         self.assertIn("02 // AGENT PLAN", content)
         self.assertIn("03 // TELEMETRY", content)
-        self.assertIn("X-Session-Token", content)
+        self.assertIn("/static/styles.css", content)
+        self.assertIn("/static/app.js", content)
+
+        css_res = self.client.get("/static/styles.css")
+        self.assertEqual(css_res.status_code, 200)
+        self.assertIn(".app-container", css_res.text)
+
+        js_res = self.client.get("/static/app.js")
+        self.assertEqual(js_res.status_code, 200)
+        self.assertIn("X-Session-Token", js_res.text)
 
         session_res = self.client.get("/api/session")
         self.assertEqual(session_res.status_code, 200)
@@ -71,31 +82,43 @@ class TestWebServer(unittest.TestCase):
         bad_host = self.client.get("/api/workspace", headers={"Host": "evil.example.com"})
         self.assertEqual(bad_host.status_code, 400)
 
-        good_cors = self.client.get("/api/workspace", headers={"Origin": "http://localhost:8000"})
-        self.assertEqual(good_cors.headers.get("access-control-allow-origin"), "http://localhost:8000")
+        good_cors = self.client.get(
+            "/api/workspace",
+            headers={"Host": "localhost:9000", "Origin": "http://localhost:9000", **self.auth_headers},
+        )
+        self.assertEqual(good_cors.headers.get("access-control-allow-origin"), "http://localhost:9000")
         self.assertNotIn("access-control-allow-credentials", good_cors.headers)
 
-        bad_cors = self.client.get("/api/workspace", headers={"Origin": "http://evil.example.com"})
+        bad_cors = self.client.get(
+            "/api/workspace",
+            headers={"Origin": "http://evil.example.com", **self.auth_headers},
+        )
         self.assertIsNone(bad_cors.headers.get("access-control-allow-origin"))
 
     def test_get_workspace_empty_and_populated(self):
+        unauth = self.client.get("/api/workspace")
+        self.assertEqual(unauth.status_code, 401)
+
         data = get_workspace()
         self.assertIn("files", data)
         self.assertEqual(len(data["files"]), 0)
 
         write_file("module.py", "x = 42\n")
-        res = self.client.get("/api/workspace")
+        res = self.client.get("/api/workspace", headers=self.auth_headers)
         self.assertEqual(res.status_code, 200)
         paths = [f["path"] for f in res.json()["files"]]
         self.assertIn("module.py", paths)
 
     def test_get_file_valid_and_traversal(self):
+        unauth = self.client.get("/api/file", params={"path": "note.txt"})
+        self.assertEqual(unauth.status_code, 401)
+
         write_file("note.txt", "hello world")
         res = get_file_content("note.txt")
         self.assertEqual(res["content"], "hello world")
 
         # Path traversal refusal check
-        res_traversal = self.client.get("/api/file", params={"path": "../.env"})
+        res_traversal = self.client.get("/api/file", params={"path": "../.env"}, headers=self.auth_headers)
         self.assertEqual(res_traversal.status_code, 403)
         self.assertIn("Access denied", res_traversal.text)
 
@@ -156,6 +179,11 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1008)
 
     def test_get_checkpoints(self):
+        unauth = self.client.get("/api/checkpoints")
+        self.assertEqual(unauth.status_code, 401)
+
+        res = self.client.get("/api/checkpoints", headers=self.auth_headers)
+        self.assertEqual(res.status_code, 200)
         data = get_checkpoints()
         self.assertIn("checkpoints", data)
         self.assertIsInstance(data["checkpoints"], list)
@@ -164,8 +192,8 @@ class TestWebServer(unittest.TestCase):
 
     def test_run_agent_queue_and_heartbeat(self):
         import json
-        import threading
         from unittest.mock import MagicMock, patch
+
         from google.genai import types
 
         write_file("discount.py", "def calc(price):\n    return price\n")
@@ -174,25 +202,30 @@ class TestWebServer(unittest.TestCase):
         # Step 1: edit_file (triggers diff_ready)
         # Step 2: run_command (triggers approval_required)
         # Step 3: final text (triggers assistant_done)
-        call_edit = types.FunctionCall(name="edit_file", args={"file_path": "discount.py", "old_str": "return price", "new_str": "return price * 0.9"})
+        call_edit = types.FunctionCall(
+            name="edit_file",
+            args={"file_path": "discount.py", "old_str": "return price", "new_str": "return price * 0.9"},
+        )
         resp1 = MagicMock()
         resp1.usage_metadata.total_token_count = 50
-        resp1.candidates = [MagicMock(content=types.Content(role="model", parts=[types.Part.from_function_call(name=call_edit.name, args=dict(call_edit.args))]))]
+        part1 = types.Part.from_function_call(name=call_edit.name, args=dict(call_edit.args))
+        resp1.candidates = [MagicMock(content=types.Content(role="model", parts=[part1]))]
         resp1.text = None
 
         call_cmd = types.FunctionCall(name="run_command", args={"command": "python -c 1"})
         resp2 = MagicMock()
         resp2.usage_metadata.total_token_count = 50
-        resp2.candidates = [MagicMock(content=types.Content(role="model", parts=[types.Part.from_function_call(name=call_cmd.name, args=dict(call_cmd.args))]))]
+        part2 = types.Part.from_function_call(name=call_cmd.name, args=dict(call_cmd.args))
+        resp2.candidates = [MagicMock(content=types.Content(role="model", parts=[part2]))]
         resp2.text = None
 
         resp3 = MagicMock()
         resp3.usage_metadata.total_token_count = 50
-        resp3.candidates = [MagicMock(content=types.Content(role="model", parts=[types.Part.from_text(text="Done discount logic.")]))]
+        part3 = types.Part.from_text(text="Done discount logic.")
+        resp3.candidates = [MagicMock(content=types.Content(role="model", parts=[part3]))]
         resp3.text = "Done discount logic."
 
         events_received = []
-        import queue
         thread_queue = queue.Queue()
 
         class MockLoop:
@@ -206,11 +239,11 @@ class TestWebServer(unittest.TestCase):
         clean_env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
         with (
             patch.dict(os.environ, clean_env, clear=True),
-            patch("web_server._build_client"),
-            patch("web_server.call_gemini", side_effect=[resp1, resp2, resp3]),
-            patch("web_server.run_command", return_value="Exit Code: 0\n"),
-            patch("tools.checkpoint_workspace"),
-            patch("web_server.get_checkpoints_list", return_value=[]),
+            patch("aivar_agent.server._build_client"),
+            patch("aivar_agent.server.call_gemini", side_effect=[resp1, resp2, resp3]),
+            patch("aivar_agent.server.run_command", return_value="Exit Code: 0\n"),
+            patch("aivar_agent.tools.checkpoint_workspace"),
+            patch("aivar_agent.server.get_checkpoints_list", return_value=[]),
         ):
             t = threading.Thread(
                 target=run_agent,

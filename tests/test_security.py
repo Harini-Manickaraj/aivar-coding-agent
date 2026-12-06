@@ -7,10 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import tools
-from agent import _trim_history
 from google.genai import types
-from tools import (
+
+import aivar_agent.tools as tools
+from aivar_agent.agent import _trim_history
+from aivar_agent.tools import (
     edit_file,
     read_file,
     run_command,
@@ -72,7 +73,6 @@ class TestSecurityAndCheckpoints(unittest.TestCase):
         self.assertIn("return a - b", read_file("calc.py"))
 
     def test_corrupt_empty_git_dir_never_touches_parent_repo(self):
-        import subprocess
         parent_dir = self.workspace.parent
         parent_head_before = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=str(parent_dir), capture_output=True, text=True
