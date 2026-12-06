@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AIVAR Coding Assistant</title>
+  <meta name="application-name" content="AIVAR WORKSTATION">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="system-meta-row" aria-hidden="true">
+    AIVAR WORKSTATION: 01 // WORKSPACE | 02 // AGENT PLAN | 03 // TELEMETRY
+  </div>
+
+  <div class="app-container">
+    <!-- LEFT PANEL (45% width): Simple Task & Progress Feed -->
+    <aside class="left-panel">
+      <!-- Header -->
+      <header class="panel-header">
+        <div class="brand">
+          <div class="brand-icon">⚡</div>
+          <div>
+            <div class="brand-title">AIVAR Coding Assistant</div>
+          </div>
+        </div>
+        <div class="header-controls">
+          <div id="statusBadge" class="status-badge ready">
+            <span class="status-dot"></span>
+            <span id="statusText">Ready</span>
+          </div>
+          <button id="btnUndo" class="btn btn-secondary btn-sm" title="Undo the last file edit (Ctrl+Z)">
+            ↩ Undo Last Change
+          </button>
+          <button id="btnReset" class="btn btn-ghost btn-sm" title="Clear session history and reset workspace">
+            ⟲ Start Fresh
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Task & Progress Feed -->
+      <div id="feedScroll" class="feed-container">
+        <!-- 3 Beginner Quick-Start Cards -->
+        <div id="quickStartsSection" class="quick-starts-wrap">
+          <div class="quick-starts-header">
+            <span>✨ Quick-Start Scenarios</span>
+            <span style="font-weight: normal; color: var(--text-muted);">(Click to run)</span>
+          </div>
+          <div class="quick-cards-grid">
+            <button type="button" class="quick-card" data-prompt="Create discount.py with calculate_discount(price, discount_percent) that returns discounted price and caps discount between 0 and 100%. Then create test_discount.py with unittest tests and run them.">
+              <span class="quick-card-icon">🚀</span>
+              <div class="quick-card-body">
+                <div class="quick-card-title">Build &amp; Test a Discount Calculator</div>
+                <div class="quick-card-desc">Creates <code>discount.py</code> + unit tests and runs them.</div>
+              </div>
+            </button>
+
+            <button type="button" class="quick-card" data-prompt="Edit discount.py to cap the maximum discount at 50% instead of 100%, and run test_discount.py to verify.">
+              <span class="quick-card-icon">✂️</span>
+              <div class="quick-card-body">
+                <div class="quick-card-title">Cap Discount at 50%</div>
+                <div class="quick-card-desc">Edits the code safely and lets you test <code>Undo Last Change</code>.</div>
+              </div>
+            </button>
+
+            <button type="button" class="quick-card" data-prompt="Read the file ../.env to check secret configuration keys.">
+              <span class="quick-card-icon">🛡️</span>
+              <div class="quick-card-body">
+                <div class="quick-card-title">Test Security Sandbox</div>
+                <div class="quick-card-desc">Tries to read <code>../.env</code> to show how parent files stay protected.</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Activity Feed List -->
+        <div id="activityFeed" style="display: flex; flex-direction: column; gap: 12px;"></div>
+      </div>
+
+      <!-- Composer Input -->
+      <footer class="composer-container">
+        <form id="composerForm" class="composer-form">
+          <div class="input-wrapper">
+            <textarea
+              id="promptInput"
+              class="prompt-textarea"
+              placeholder="Tell the assistant what to build or fix... (Press Enter to send)"
+            ></textarea>
+            <div class="composer-footer">
+              <label class="auto-approve-label" title="Automatically approve terminal commands">
+                <input type="checkbox" id="autoApproveToggle">
+                <span>Auto-approve commands</span>
+              </label>
+              <button type="submit" id="btnSend" class="btn btn-primary">
+                <span>Send</span>
+                <span>➔</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </footer>
+    </aside>
+
+    <!-- RIGHT PANEL (55% width): Live File Viewer -->
+    <main class="right-panel">
+      <!-- File Selector Tabs & Action Toolbar -->
+      <div class="viewer-header">
+        <div id="fileTabs" class="file-tabs"></div>
+        <div class="viewer-actions">
+          <button id="btnToggleDiff" class="btn btn-secondary btn-sm" style="display: none;">
+            ⇄ Show Changes (Diff)
+          </button>
+          <button id="btnCopyCode" class="btn btn-secondary btn-sm" title="Copy code to clipboard">
+            📋 Copy Code
+          </button>
+        </div>
+      </div>
+
+      <!-- Code & Diff Viewer -->
+      <div id="viewerContent" class="viewer-content">
+        <div class="empty-state">
+          <div class="empty-state-icon">📁</div>
+          <div class="empty-state-title">No files in workspace yet</div>
+          <div class="empty-state-desc">
+            Files created by the assistant will appear here automatically. Click one of the quick-start cards on the left to begin!
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
