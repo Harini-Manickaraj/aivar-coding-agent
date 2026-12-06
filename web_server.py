@@ -1,20 +1,24 @@
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(encoding="utf-8-sig")
 
 import asyncio
 import difflib
+import hmac
 import json
 import os
 import re
+import secrets
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, AsyncGenerator, Optional
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -52,14 +56,71 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
+SESSION_TOKEN = secrets.token_urlsafe(32)
+ALLOWED_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
+ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]", "testserver"]
+STATE_MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class SessionTokenMiddleware:
+    """ASGI middleware enforcing per-process session tokens on mutating /api/* routes and WebSockets."""
+
+    def __init__(self, app):
+        self.app = app
+
+    @staticmethod
+    def _extract_token(scope: dict) -> Optional[str]:
+        for raw_name, raw_value in scope.get("headers", []):
+            if raw_name.lower() == b"x-session-token":
+                return raw_value.decode("latin-1").strip()
+        query_string = scope.get("query_string", b"").decode("latin-1")
+        params = parse_qs(query_string, keep_blank_values=False)
+        tokens = params.get("token")
+        return tokens[0].strip() if tokens else None
+
+    @staticmethod
+    def _is_valid_token(provided: Optional[str]) -> bool:
+        if not provided:
+            return False
+        return hmac.compare_digest(provided.encode("utf-8"), SESSION_TOKEN.encode("utf-8"))
+
+    async def __call__(self, scope: dict, receive, send):
+        scope_type = scope.get("type")
+        if scope_type == "http":
+            method = scope.get("method", "GET").upper()
+            path = scope.get("path", "")
+            if path.startswith("/api/") and method in STATE_MUTATING_METHODS:
+                if not self._is_valid_token(self._extract_token(scope)):
+                    response = JSONResponse(
+                        {"detail": "Invalid or missing session token."},
+                        status_code=401,
+                    )
+                    await response(scope, receive, send)
+                    return
+        elif scope_type == "websocket":
+            if not self._is_valid_token(self._extract_token(scope)):
+                await send({"type": "websocket.close", "code": 1008})
+                return
+
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title="AIVAR Autonomous Agent Workbench", version="2.5")
 
+app.add_middleware(SessionTokenMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Session-Token"],
+)
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=ALLOWED_HOSTS,
 )
 
 
@@ -70,7 +131,7 @@ class WebSessionState:
         self.plan_completed: list[str] = []
         self.total_tokens: int = 0
         self.steps_used: int = 0
-        self.active_model: str = "gemini-2.5-flash"
+        self.active_model: str = MODELS[0]
         self.pending_approval: Optional[dict] = None
         self.is_running: bool = False
         self.recent_calls: list[str] = []
@@ -81,7 +142,7 @@ class WebSessionState:
         self.plan_completed.clear()
         self.total_tokens = 0
         self.steps_used = 0
-        self.active_model = "gemini-2.5-flash"
+        self.active_model = MODELS[0]
         self.is_running = False
         self.recent_calls.clear()
         if self.pending_approval:
@@ -166,6 +227,12 @@ def serve_index():
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="static/index.html not found.")
     return FileResponse(str(index_path))
+
+
+@app.get("/api/session")
+def get_session_token():
+    """Returns the per-process session token for same-origin UI requests."""
+    return JSONResponse({"token": SESSION_TOKEN}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/workspace")
@@ -276,23 +343,19 @@ def run_agent(
     active_tools_map = dict(ALL_TOOLS)
     active_tools_list = list(active_tools_map.values())
 
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        session.is_running = False
-        error_msg = (
-            "GEMINI_API_KEY is missing from environment. Please create a .env file "
-            "in the project root with GEMINI_API_KEY=your_gemini_api_key and restart."
-        )
-        emit({"type": "error", "message": error_msg, "title": "GEMINI_API_KEY Missing", "code": "MISSING_KEY"})
-        loop.call_soon_threadsafe(queue.put_nowait, None)
-        return {"success": False, "error": error_msg}
-
     try:
         client = _build_client()
     except Exception as e:
         session.is_running = False
-        error_msg = f"Failed to initialize Gemini client: {e}. Please check your GEMINI_API_KEY in .env."
-        emit({"type": "error", "message": error_msg, "title": "Client Initialization Error", "code": "INIT_ERROR"})
+        if not os.getenv("GEMINI_API_KEY") or "GEMINI_API_KEY" in str(e):
+            error_msg = (
+                "GEMINI_API_KEY is missing from environment. Please create a .env file "
+                "in the project root with GEMINI_API_KEY=your_gemini_api_key and restart."
+            )
+            emit({"type": "error", "message": error_msg, "title": "GEMINI_API_KEY Missing", "code": "MISSING_KEY"})
+        else:
+            error_msg = f"Failed to initialize Gemini client: {e}. Please check your GEMINI_API_KEY in .env."
+            emit({"type": "error", "message": error_msg, "title": "Client Initialization Error", "code": "INIT_ERROR"})
         loop.call_soon_threadsafe(queue.put_nowait, None)
         return {"success": False, "error": error_msg}
 

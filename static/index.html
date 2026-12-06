@@ -913,6 +913,35 @@
       pendingApproval: null
     };
 
+    let sessionToken = null;
+
+    async function getSessionToken() {
+      if (sessionToken) return sessionToken;
+      const res = await fetch('/api/session', { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Failed to obtain session token (${res.status})`);
+      }
+      const data = await res.json();
+      sessionToken = data.token;
+      return sessionToken;
+    }
+
+    async function apiFetch(url, options = {}) {
+      const method = (options.method || 'GET').toUpperCase();
+      const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+      const headers = { ...(options.headers || {}) };
+      if (isMutating) {
+        headers['X-Session-Token'] = await getSessionToken();
+      }
+      let res = await fetch(url, { ...options, headers });
+      if (isMutating && res.status === 401) {
+        sessionToken = null;
+        headers['X-Session-Token'] = await getSessionToken();
+        res = await fetch(url, { ...options, headers });
+      }
+      return res;
+    }
+
     // DOM Elements
     const statusBadge = document.getElementById('statusBadge');
     const statusText = document.getElementById('statusText');
@@ -1160,7 +1189,7 @@
       promptInput.value = '';
 
       try {
-        const response = await fetch('/api/chat', {
+        const response = await apiFetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1458,7 +1487,7 @@
           `;
         }
 
-        await fetch('/api/approve', {
+        await apiFetch('/api/approve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ approved: approved, approval_id: approvalId })
@@ -1518,7 +1547,7 @@
       if (state.isRunning) return;
       btnUndo.disabled = true;
       try {
-        const res = await fetch('/api/undo', { method: 'POST' });
+        const res = await apiFetch('/api/undo', { method: 'POST' });
         const data = await res.json();
 
         const card = document.createElement('div');
@@ -1545,7 +1574,7 @@
       if (!confirm('Start fresh? This clears the activity log and resets session state.')) return;
 
       try {
-        await fetch('/api/reset', { method: 'POST' });
+        await apiFetch('/api/reset', { method: 'POST' });
         activityFeed.innerHTML = '';
         state.fileDiffs = {};
         await refreshWorkspace();
@@ -1566,6 +1595,7 @@
     });
 
     // Initial load
+    getSessionToken().catch(err => console.error('Session token error:', err));
     refreshWorkspace();
   </script>
 </body>

@@ -22,7 +22,7 @@ flowchart TD
 ### Key Architectural Choices
 * **Manual ReAct Loop vs. Automatic Function Calling (AFC):** We disabled SDK Automatic Function Calling (`AutomaticFunctionCallingConfig(disable=True)`) and wrote the `while` loop in `agent.py` to intercept `run_command` for `[y/n]` human approval, enforce `max_steps=15` (appending a closing `model` turn on timeout so Gemini's `user -> model` role alternation remains valid), detect 3x repeated tool calls, and record per-step telemetry.
 * **Isolated Workspace Git Checkpoints & `/undo`:** `tools.py` pins every Git command explicitly via `GIT_DIR=workspace/.git` and `GIT_WORK_TREE=workspace` (while blocking direct agent access to `.git` via `_safe_path`). Every `write_file` and `edit_file` commits paired `before` and `after` snapshots, returns a unified diff on edits, and supports step-by-step rollback via `/undo`.
-* **2-Pass Model Failover & HTTP Timeout:** `call_gemini` configures a 30-second HTTP timeout (`timeout=30000` ms) and rotates across `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-3.7-flash`, and `gemini-3.6-flash` over two retry passes with backoff, separating transient `429`/`503`/`504` outages from fatal `400`/`401` errors.
+* **2-Pass Model Failover & HTTP Timeout:** `call_gemini` configures a 30-second HTTP timeout (`timeout=30000` ms) and rotates across `gemini-2.5-flash`, `gemini-2.5-pro`, and `gemini-2.5-flash-lite` over two retry passes with backoff, separating transient `429`/`503`/`504` outages from fatal `400`/`401` errors.
 * **Low Temperature (`0.2`):** Deterministic token selection prevents whitespace mismatches in `edit_file` (`old_str` unique matching) and malformed JSON tool arguments.
 
 ### Tool Schema & Prompt Design

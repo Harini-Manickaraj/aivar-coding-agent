@@ -31,10 +31,9 @@ TRACES_DIR = BASE_DIR / "traces"
 TRACES_DIR.mkdir(parents=True, exist_ok=True)
 
 MODELS = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash-lite",
 ]
 
 MAX_HISTORY_TURNS = 40

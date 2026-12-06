@@ -2,7 +2,7 @@
 
 ![Tests](https://github.com/Harini-Manickaraj/aivar-coding-agent/actions/workflows/tests.yml/badge.svg)
 
-A terminal-based autonomous software engineering agent built in Python using the Google GenAI SDK (`gemini-3.5-flash-lite` / `gemini-3.8-flash` failover), featuring sandboxed file editing, unified diffs, isolated workspace Git checkpoints with `/undo`, human-in-the-loop shell approvals, and an automated multi-trial + ablation evaluation suite.
+A terminal-based autonomous software engineering agent built in Python using the Google GenAI SDK (`gemini-2.5-flash` / `gemini-2.5-pro` / `gemini-2.5-flash-lite` failover), featuring sandboxed file editing, unified diffs, isolated workspace Git checkpoints with `/undo`, human-in-the-loop shell approvals, and an automated multi-trial + ablation evaluation suite.
 
 ## Demo Video
 * **Full Walkthrough & Web Workbench Demo:** [Watch Video](https://drive.google.com/file/d/1bIHL_l0-lcP5iX4csZov3DsCdpdHm23b/view?usp=drive_link)
@@ -18,11 +18,12 @@ A terminal-based autonomous software engineering agent built in Python using the
 pip install -r requirements.txt
 cp .env.example .env   # Add your GEMINI_API_KEY
 python agent.py        # Interactive CLI (supports /undo and exit)
+python -m uvicorn web_server:app --port 8000  # Web Workbench UI (http://127.0.0.1:8000)
 ```
 
 ## Verification & Benchmarks
 ```bash
-python -m unittest tests/test_security.py   # 8 unit & security regression tests
+python -m unittest discover -s tests -v     # 18 unit, security & web tests
 python evals/run_evals.py --runs 3          # 6 tasks x 3 trials (pass@3) + ablation
 ```
 
@@ -61,5 +62,4 @@ See [`REPORT.md`](./REPORT.md) for full architecture diagrams, threat model, 18-
 
 - `run_command` uses a regex denylist + `[y/n]` approval, not an OS sandbox (can be bypassed, e.g. via inline Python).
 - Denylist can block harmless commands (e.g. `os.environ` matches the `.env` rule).
-- `tests/test_web_server.py` is not part of CI and currently has 1 failing test.
 - `/undo` covers only `write_file` / `edit_file`, not shell commands.

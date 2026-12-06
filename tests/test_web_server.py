@@ -3,16 +3,17 @@ import shutil
 import stat
 import unittest
 
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from agent import MODELS
 from tools import WORKSPACE_DIR, edit_file, write_file
 from web_server import (
-    ApproveRequest,
+    SESSION_TOKEN,
+    app,
+    get_checkpoints,
     get_file_content,
     get_workspace,
-    get_workspace_tree,
-    get_checkpoints,
-    handle_approval,
-    handle_reset,
-    handle_undo,
     parse_diff,
     run_agent,
     serve_index,
@@ -48,6 +49,8 @@ class TestWebServer(unittest.TestCase):
             else:
                 item.unlink()
         session.reset()
+        self.client = TestClient(app)
+        self.auth_headers = {"X-Session-Token": SESSION_TOKEN}
 
     def test_serve_index(self):
         res = serve_index()
@@ -59,6 +62,21 @@ class TestWebServer(unittest.TestCase):
         self.assertIn("01 // WORKSPACE", content)
         self.assertIn("02 // AGENT PLAN", content)
         self.assertIn("03 // TELEMETRY", content)
+        self.assertIn("X-Session-Token", content)
+
+        session_res = self.client.get("/api/session")
+        self.assertEqual(session_res.status_code, 200)
+        self.assertEqual(session_res.json()["token"], SESSION_TOKEN)
+
+        bad_host = self.client.get("/api/workspace", headers={"Host": "evil.example.com"})
+        self.assertEqual(bad_host.status_code, 400)
+
+        good_cors = self.client.get("/api/workspace", headers={"Origin": "http://localhost:8000"})
+        self.assertEqual(good_cors.headers.get("access-control-allow-origin"), "http://localhost:8000")
+        self.assertNotIn("access-control-allow-credentials", good_cors.headers)
+
+        bad_cors = self.client.get("/api/workspace", headers={"Origin": "http://evil.example.com"})
+        self.assertIsNone(bad_cors.headers.get("access-control-allow-origin"))
 
     def test_get_workspace_empty_and_populated(self):
         data = get_workspace()
@@ -66,8 +84,9 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(len(data["files"]), 0)
 
         write_file("module.py", "x = 42\n")
-        data2 = get_workspace()
-        paths = [f["path"] for f in data2["files"]]
+        res = self.client.get("/api/workspace")
+        self.assertEqual(res.status_code, 200)
+        paths = [f["path"] for f in res.json()["files"]]
         self.assertIn("module.py", paths)
 
     def test_get_file_valid_and_traversal(self):
@@ -76,28 +95,39 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(res["content"], "hello world")
 
         # Path traversal refusal check
-        res_traversal = get_file_content("../.env")
+        res_traversal = self.client.get("/api/file", params={"path": "../.env"})
         self.assertEqual(res_traversal.status_code, 403)
-        body = res_traversal.body.decode("utf-8")
-        self.assertIn("Access denied", body)
+        self.assertIn("Access denied", res_traversal.text)
 
     def test_undo_endpoint(self):
         write_file("undo_test.txt", "v1\n")
         edit_file("undo_test.txt", "v1", "v2")
 
-        res = handle_undo()
-        self.assertIn("Rolled back", res["message"])
+        unauth = self.client.post("/api/undo")
+        self.assertEqual(unauth.status_code, 401)
+
+        res = self.client.post("/api/undo", headers=self.auth_headers)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("Rolled back", res.json()["message"])
 
     def test_reset_endpoint(self):
         session.steps_used = 5
         session.total_tokens = 1000
-        res = handle_reset()
-        self.assertEqual(res["status"], "ok")
+
+        unauth = self.client.post("/api/reset")
+        self.assertEqual(unauth.status_code, 401)
+
+        res = self.client.post(f"/api/reset?token={SESSION_TOKEN}")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["status"], "ok")
         self.assertEqual(session.steps_used, 0)
         self.assertEqual(session.total_tokens, 0)
 
     def test_approve_endpoint_no_pending(self):
-        res = handle_approval(ApproveRequest(approved=True))
+        unauth = self.client.post("/api/approve", json={"approved": True})
+        self.assertEqual(unauth.status_code, 401)
+
+        res = self.client.post("/api/approve", json={"approved": True}, headers=self.auth_headers)
         self.assertEqual(res.status_code, 400)
 
     def test_approve_endpoint_with_pending(self):
@@ -108,19 +138,31 @@ class TestWebServer(unittest.TestCase):
             "future": future,
             "step": 1,
         }
-        res = handle_approval(ApproveRequest(approved=True, approval_id="test-id"))
-        self.assertEqual(res["status"], "ok")
-        self.assertTrue(res["approved"])
+        res = self.client.post(
+            "/api/approve",
+            json={"approved": True, "approval_id": "test-id"},
+            headers=self.auth_headers,
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["status"], "ok")
+        self.assertTrue(data["approved"])
         self.assertTrue(future.done())
         self.assertTrue(future.result())
+
+        with self.assertRaises(WebSocketDisconnect) as ctx:
+            with self.client.websocket_connect("/ws"):
+                pass
+        self.assertEqual(ctx.exception.code, 1008)
 
     def test_get_checkpoints(self):
         data = get_checkpoints()
         self.assertIn("checkpoints", data)
         self.assertIsInstance(data["checkpoints"], list)
+        self.assertEqual(MODELS, ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"])
+        self.assertEqual(session.active_model, MODELS[0])
 
     def test_run_agent_queue_and_heartbeat(self):
-        import asyncio
         import json
         import threading
         from unittest.mock import MagicMock, patch
@@ -161,7 +203,9 @@ class TestWebServer(unittest.TestCase):
         mock_queue = MagicMock()
         mock_queue.put_nowait.side_effect = lambda item: thread_queue.put(item)
 
+        clean_env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
         with (
+            patch.dict(os.environ, clean_env, clear=True),
             patch("web_server._build_client"),
             patch("web_server.call_gemini", side_effect=[resp1, resp2, resp3]),
             patch("web_server.run_command", return_value="Exit Code: 0\n"),
