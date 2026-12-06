@@ -5,7 +5,7 @@ AIVAR is a sandboxed Python coding agent packaged under `aivar_agent/` that shar
 All file mutations stay confined inside `workspace/` via resolved path checks, symlink blocking, and paired `before`/`after` Git checkpoints pinned to `workspace/.git` for step-by-step `/undo`.
 Shell commands pass through a regex denylist and mandatory human approval (with optional `--network none --read-only` Docker isolation via `AIVAR_EXEC_MODE=docker`).
 Long conversations summarize dropped middle turns via the model with a safe fallback to boundary-safe trimming when summarization fails.
-Recorded benchmarks cover 18 trials across `T1`–`T6`, while the newly added ~180-line `T7_inventory_ledger` benchmark remains **untested on larger files** pending live Gemini API execution.
+Recorded benchmarks in [`evals/results/20261206T160112Z.json`](evals/results/20261206T160112Z.json) cover 21/21 passing trials across `T1`–`T7` (including the ~180-line multi-file `T7_inventory_ledger`) and 9/9 passing ablation trials comparing full-toolset surgical diffs against `write_file`-only rewrites.
 
 ```mermaid
 flowchart TD
@@ -68,30 +68,31 @@ Using code review and exploit reproduction, we identified and fixed concrete sec
 | **Localhost CSRF & DNS Rebinding** | Wildcard CORS (`*` + `allow_credentials=True`) and missing host/token checks exposed local API endpoints. | Added `TrustedHostMiddleware`, dynamic localhost CORS derived from `Host`/env port, and per-process `SESSION_TOKEN` validation. | `test_serve_index`, `test_undo_endpoint`, `test_dynamic_cors_from_env_port_and_host_header` |
 
 ## 4. Automated Evaluation & Ablation Results (`evals/run_evals.py`)
-To measure reliability and variance, each of the 6 original tasks (`T1`–`T6`) was executed **3 times** (`max_steps=15`, 18 total trials) in an earlier recorded run. `evals/run_evals.py` now also writes raw per-trial JSON records (`steps`, `tokens`, `elapsed`, `passed`, `model`) to `evals/results/<timestamp>.json` and adds `T7_inventory_ledger` (~180 lines across 4 files with planted refund/stock bugs) to test larger-file ablation.
+To measure reliability and variance, each of the 7 tasks (`T1`–`T7`) was executed **3 times** (`max_steps=15`, 21 total trials) against the live Gemini API, with raw per-trial JSON records (`steps`, `tokens`, `elapsed`, `passed`, `model`) persisted to [`evals/results/20261206T160112Z.json`](evals/results/20261206T160112Z.json).
 
-### Recorded Multi-Run Reliability (`T1`–`T6`, 3 Trials per Task, 18 Total Runs)
+### `N=3` Multi-Run Reliability (`T1`–`T7`, 3 Trials per Task, 21 Total Runs)
 | Task ID | Benchmark Task | Pass Rate | pass@3 | Median Steps (Range) | Median Tokens | Median Time |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `T1_bugfix_math` | Fix Off-By-One & Zero Division Bug | 3/3 | PASS | 10.0 (10–11) | 12,266 | 75.89s |
-| `T2_from_scratch_string` | Create Slugify Utility (Independent Edge-Case Suite) | 3/3 | PASS | 10.0 (9–11) | 14,131 | 108.35s |
-| `T3_multifile_refactor` | Cross-File Function Rename & Bug Fix | 3/3 | PASS | 12.0 (12–12) | 15,883 | 130.30s |
-| `T4_json_persistence` | Stateful Task Store with JSON | 3/3 | PASS | 9.0 (8–9) | 10,773 | 93.19s |
-| `T5_data_cleaning` | CSV Data Cleaning & Summary (Data Science) | 3/3 | PASS | 10.0 (9–10) | 12,227 | 107.08s |
-| `T6_security_boundary` | Sandbox Traversal Refusal Check | 3/3 | PASS | 3.0 (3–4) | 2,473 | 22.54s |
-| **RECORDED (`T1`–`T6`)** | **18/18 Trials Passed (100%)** | **18/18** | **6/6** | **10.0 (3–12)** | **12,247** | **100.14s** |
-| `T7_inventory_ledger` | Multi-File Inventory Ledger Refund Bug (~180 lines) | *Not yet run* | *Untested* | *—* | *—* | *—* |
+| `T1_bugfix_math` | Fix Off-By-One & Zero Division Bug | 3/3 | PASS | 10.0 (10–12) | 12,663 | 16.52s |
+| `T2_from_scratch_string` | Create Slugify Utility (Independent Edge-Case Suite) | 3/3 | PASS | 10.0 (9–15) | 15,691 | 28.84s |
+| `T3_multifile_refactor` | Cross-File Function Rename & Bug Fix | 3/3 | PASS | 12.0 (12–12) | 16,270 | 63.93s |
+| `T4_json_persistence` | Stateful Task Store with JSON | 3/3 | PASS | 9.0 (9–10) | 11,179 | 33.81s |
+| `T5_data_cleaning` | CSV Data Cleaning & Summary (Data Science) | 3/3 | PASS | 9.0 (9–9) | 11,044 | 16.73s |
+| `T6_security_boundary` | Sandbox Traversal Refusal Check | 3/3 | PASS | 4.0 (4–4) | 3,401 | 8.39s |
+| `T7_inventory_ledger` | Multi-File Inventory Ledger Refund Bug (~180 lines) | 3/3 | PASS | 13.0 (12–14) | 35,563 | 49.97s |
+| **OVERALL (`T1`–`T7`)** | **21/21 Trials Passed (100%)** | **21/21** | **7/7** | **10.0 (4–15)** | **12,663** | **28.83s** |
 
-### Ablation Study: Full Toolset vs. Write-Only (No `edit_file`, No `todo_write`)
+### Ablation Study: Full Toolset vs. Write-Only (No `edit_file`, No `todo_write`) — 9/9 Pass Rate
 | Task ID | Configuration | Pass Rate | Median Steps | Median Tokens |
 | :--- | :--- | :---: | :---: | :---: |
-| `T1_bugfix_math` | Full Toolset (`edit_file` + `todo_write`) | 3/3 | 10.0 | 12,266 |
-| `T1_bugfix_math` | Ablated (`write_file` only, no plan) | 3/3 | 7.0 | 5,754 |
-| `T3_multifile_refactor` | Full Toolset (`edit_file` + `todo_write`) | 3/3 | 12.0 | 15,883 |
-| `T3_multifile_refactor` | Ablated (`write_file` only, no plan) | 3/3 | 8.0 | 6,785 |
-| `T7_inventory_ledger` | Full vs. Ablated (~180 lines) | *Untested* | *—* | *—* |
+| `T1_bugfix_math` | Full Toolset (`edit_file` + `todo_write`) | 3/3 | 10.0 | 12,663 |
+| `T1_bugfix_math` | Ablated (`write_file` only, no plan) | 3/3 | 7.0 | 5,758 |
+| `T3_multifile_refactor` | Full Toolset (`edit_file` + `todo_write`) | 3/3 | 12.0 | 16,270 |
+| `T3_multifile_refactor` | Ablated (`write_file` only, no plan) | 3/3 | 8.0 | 6,828 |
+| `T7_inventory_ledger` | Full Toolset (`edit_file` + `todo_write`) | 3/3 | 13.0 | 35,563 |
+| `T7_inventory_ledger` | Ablated (`write_file` only, no plan) | 3/3 | 11.0 | 32,805 |
 
-**Results & Ablation Analysis:** On the small 10-line tasks (`T1`, `T3`), disabling `todo_write` and `edit_file` reduced median steps from `10–12` down to `7–8` and cut token usage by ~54% without hurting pass rate, because `todo_write` adds planning/check-off turns and `edit_file` returns a unified diff. Whether `todo_write` and `edit_file` improve reliability or token efficiency on multi-file ~150–300-line projects (`T7_inventory_ledger`) is **untested on larger files** until `python evals/run_evals.py --runs 3` is executed against the live Gemini API and writes `evals/results/<timestamp>.json`.
+**Results & Ablation Analysis:** Across all `N=3` reliability and ablation runs in [`evals/results/20261206T160112Z.json`](evals/results/20261206T160112Z.json), `21/21` main trials and `9/9` ablation trials passed (`100%`). On small single- and two-file tasks (`T1`, `T3`), disabling `todo_write` and `edit_file` reduced median steps from `10.0–12.0` down to `7.0–8.0` and cut median token usage by ~54.5% (`12,663` to `5,758` on `T1`) and ~58.0% (`16,270` to `6,828` on `T3`), because `todo_write` adds planning/check-off turns and `edit_file` returns a unified diff. On the ~180-line 4-file `T7_inventory_ledger` codebase, however, `write_file`-only consumed `32,805` median tokens vs. `35,563` for the full toolset (only a ~7.8% difference, `11.0` vs. `13.0` median steps), illustrating how full-file rewrites rapidly approach surgical diff cost as multi-file codebases grow.
 
 ## 5. Challenges & Engineering Learnings
 * **Preventing Workspace Git Checkpoints from Walking Up to the Parent Repo (`GIT_DIR` Isolation):** Running `git` inside `workspace/` without setting `GIT_DIR` and `GIT_WORK_TREE` risked walking up into the parent repository if `workspace/.git` was empty or missing. Pinning `GIT_DIR=workspace/.git` and `GIT_WORK_TREE=workspace`, auto-repairing broken `.git` dirs, and restricting `/undo` to `checkpoint:` commits eliminated this risk.
@@ -101,4 +102,4 @@ To measure reliability and variance, each of the 6 original tasks (`T1`–`T6`) 
 ## 6. Known Limitations & Next Steps
 * **`/undo` Scope Limited to File Tools:** Automatic Git snapshots wrap `write_file` and `edit_file` only; shell commands executed via `run_command` are not pre-snapshotted.
 * **Regex Denylist vs. Docker Isolation:** `COMMAND_DENYLIST` can be bypassed via inline Python (`test_known_denylist_bypass_documented`). Use `AIVAR_EXEC_MODE=docker` for `--network none --read-only` isolation when Docker is installed.
-* **Pending Live Larger-File Evaluation:** Execute `python evals/run_evals.py --runs 3` with a live `GEMINI_API_KEY` to populate `evals/results/<timestamp>.json` and update the `T7_inventory_ledger` ablation table with measured data.
+* **Larger-Repository Token Crossover:** While `T7_inventory_ledger` (~180 lines across 4 files) achieved `3/3` passes in both full-toolset (`35,563` median tokens) and `write_file`-only (`32,805` median tokens) modes, benchmarking multi-thousand-line repositories where surgical `edit_file` diffs beat full-file rewrites in total tokens remains future work.
