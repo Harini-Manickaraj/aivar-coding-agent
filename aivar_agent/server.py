@@ -41,9 +41,11 @@ from aivar_agent.tools import (
 )
 
 load_dotenv(encoding="utf-8-sig")
-
 SESSION_TOKEN = secrets.token_urlsafe(32)
+RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]", "testserver"]
+if RENDER_HOST:
+    ALLOWED_HOSTS.append(RENDER_HOST)
 PUBLIC_API_PATHS = {"/api/session"}
 
 
@@ -67,9 +69,12 @@ class LocalhostCORSMiddleware:
 
         origin = self._get_header(scope, b"origin")
         host_header = self._get_header(scope, b"host")
-        allowed_origins = build_allowed_origins(host_header)
+        allowed_origins = set(build_allowed_origins(host_header))
+        if RENDER_HOST:
+            allowed_origins.add(f"https://{RENDER_HOST}")
         origin_allowed = origin is not None and origin in allowed_origins
 
+        
         method = scope.get("method", "GET").upper()
         if method == "OPTIONS" and self._get_header(scope, b"access-control-request-method"):
             if origin_allowed and origin is not None:
