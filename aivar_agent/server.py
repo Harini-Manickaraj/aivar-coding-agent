@@ -41,6 +41,7 @@ from aivar_agent.tools import (
 )
 
 load_dotenv(encoding="utf-8-sig")
+
 SESSION_TOKEN = secrets.token_urlsafe(32)
 RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
 IS_RENDER = os.getenv("RENDER", "").strip().lower() == "true" or bool(RENDER_HOST)
