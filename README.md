@@ -42,3 +42,8 @@ See [`REPORT.md`](./REPORT.md) for the summary, architecture diagram, threat mod
 - In default local mode (`AIVAR_EXEC_MODE=local`), `run_command` uses a regex denylist + `[y/n]` approval, not an OS sandbox (e.g., inline Python can bypass the regex check, as documented in `tests/test_hardening.py`). Set `AIVAR_EXEC_MODE=docker` for `--network none --read-only` container isolation.
 - Denylist can block harmless commands (e.g. `os.environ` matches the `.env` rule).
 - `/undo` covers only `write_file` / `edit_file`, not shell commands.
+
+## Live Demo & Video Walkthrough
+
+* **Live Web Application:** [https://aivar-coding-agent.onrender.com/](https://aivar-coding-agent.onrender.com/)
+* **Video Demonstration:** [Watch Full Demo Video on Google Drive](https://drive.google.com/file/d/1vqeo4ynM9C1v80KVIXK5C0vDXfCn_DM2/view?usp=drive_link)
