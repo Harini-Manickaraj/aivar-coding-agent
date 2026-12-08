@@ -5,7 +5,8 @@
 A sandboxed autonomous software engineering agent built in Python using the Google GenAI SDK (`gemini-3.8-flash` / `gemini-3.1-pro-preview` / `gemini-3.5-flash-lite` failover), featuring a shared ReAct loop for CLI and web UI, isolated workspace Git checkpoints with `/undo`, human-in-the-loop shell approvals, optional Docker command isolation, and an automated multi-trial + ablation evaluation suite.
 
 ## Demo Video
-* **Full Walkthrough & Web Workbench Demo:** [Watch Video](https://drive.google.com/file/d/1bIHL_l0-lcP5iX4csZov3DsCdpdHm23b/view?usp=drive_link)
+* **Live Web Workbench:** [https://aivar-coding-agent.onrender.com/](https://aivar-coding-agent.onrender.com/)
+* **Full Walkthrough & Web Workbench Demo:** [Watch Video](https://drive.google.com/file/d/1vqeo4ynM9C1v80KVIXK5C0vDXfCn_DM2/view?usp=drive_link)
 
 ## Package Layout
 * `aivar_agent/config.py`: Centralized paths, model failover list, command denylist, port/CORS origin helpers, and Docker settings.
@@ -43,7 +44,3 @@ See [`REPORT.md`](./REPORT.md) for the summary, architecture diagram, threat mod
 - Denylist can block harmless commands (e.g. `os.environ` matches the `.env` rule).
 - `/undo` covers only `write_file` / `edit_file`, not shell commands.
 
-## Live Demo & Video Walkthrough
-
-* **Live Web Application:** [https://aivar-coding-agent.onrender.com/](https://aivar-coding-agent.onrender.com/)
-* **Video Demonstration:** [Watch Full Demo Video on Google Drive](https://drive.google.com/file/d/1vqeo4ynM9C1v80KVIXK5C0vDXfCn_DM2/view?usp=drive_link)
