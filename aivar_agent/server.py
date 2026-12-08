@@ -41,10 +41,18 @@ from aivar_agent.tools import (
 )
 
 load_dotenv(encoding="utf-8-sig")
+
 SESSION_TOKEN = secrets.token_urlsafe(32)
 RENDER_HOST = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip().lower()
-ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]", "testserver"]
-if RENDER_HOST:
+ALLOWED_HOSTS = [
+    "127.0.0.1",
+    "localhost",
+    "[::1]",
+    "testserver",
+    "*.onrender.com",
+    "aivar-coding-agent.onrender.com",
+]
+if RENDER_HOST and RENDER_HOST not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(RENDER_HOST)
 PUBLIC_API_PATHS = {"/api/session"}
 
@@ -62,6 +70,13 @@ class LocalhostCORSMiddleware:
                 return raw_value.decode("latin-1").strip()
         return None
 
+    @staticmethod
+    def _is_render_origin(origin: str) -> bool:
+        if not origin.startswith("https://"):
+            return False
+        host = origin[len("https://"):].split("/")[0].lower()
+        return host.endswith(".onrender.com") or (bool(RENDER_HOST) and host == RENDER_HOST)
+
     async def __call__(self, scope: dict, receive, send):
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
@@ -72,9 +87,10 @@ class LocalhostCORSMiddleware:
         allowed_origins = set(build_allowed_origins(host_header))
         if RENDER_HOST:
             allowed_origins.add(f"https://{RENDER_HOST}")
-        origin_allowed = origin is not None and origin in allowed_origins
+        origin_allowed = origin is not None and (
+            origin in allowed_origins or self._is_render_origin(origin)
+        )
 
-        
         method = scope.get("method", "GET").upper()
         if method == "OPTIONS" and self._get_header(scope, b"access-control-request-method"):
             if origin_allowed and origin is not None:
