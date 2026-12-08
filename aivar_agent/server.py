@@ -85,7 +85,7 @@ class LocalhostCORSMiddleware:
         origin_allowed = origin is not None and (
             origin in allowed_origins or self._is_render_origin(origin)
         )
-        
+
         method = scope.get("method", "GET").upper()
         if method == "OPTIONS" and self._get_header(scope, b"access-control-request-method"):
             if origin_allowed and origin is not None:
